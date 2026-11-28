@@ -305,7 +305,9 @@ export const SqaProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const showToast = useCallback((message: string, type: ToastItem['type'] = 'success') => {
     const id = createLocalId();
-    setToasts((prev) => [...prev, { id, message, type }]);
+    // Max 2 visible toasts: older ones are dropped so toasts can never
+    // stack up and cover the Next button / footer navigation.
+    setToasts((prev) => [...prev.slice(-1), { id, message, type }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
     }, 4200);

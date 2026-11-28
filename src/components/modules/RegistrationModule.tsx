@@ -422,11 +422,11 @@ export const RegistrationModule: React.FC = () => {
       <AnimatePresence initial={false}>
         {showHint && (
           <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="overflow-hidden"
+            aria-live="polite"
           >
             <div className="sqa-surface rounded-xl border border-[var(--accent)]/40 p-4 text-xs leading-relaxed">
               <p className="font-bold text-[var(--accent)]">
