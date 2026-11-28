@@ -1,0 +1,6 @@
+{
+  "name": "SQA A to Z Live Testing Hub",
+  "description": "Hands-on Software Quality Assurance enterprise testing sandbox with interactive QA modules, live REST API & PostgreSQL playground, AI QA Copilot, automated assertions, RTM, and Admin CMS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
