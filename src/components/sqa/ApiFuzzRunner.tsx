@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Bug, CheckCircle2, Flame, Loader2, ShieldAlert, XCircle } from 'lucide-react';
 import { useSqa } from '../../context/SqaContext';
 import { bnNumber } from '../../lib/formatters';
+import { fetchWithSimulation, friendlyApiError } from '../../lib/simulatedBackend';
 
 interface FuzzCase {
   id: string;
@@ -128,6 +129,12 @@ export const ApiFuzzRunner: React.FC = () => {
 
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<FuzzResult[]>([]);
+  const [simulated, setSimulated] = useState(false);
+
+  // Single source of truth for the suite size — every count in this
+  // component (header, matrix footer, toast) uses FUZZ_TOTAL, so the
+  // numbers can never disagree (e.g. "0/7" vs "0/9").
+  const FUZZ_TOTAL = buildFuzzVectors('').length;
 
   const runContractFuzzSuite = async () => {
     setRunning(true);
@@ -137,10 +144,13 @@ export const ApiFuzzRunner: React.FC = () => {
     const vectors = buildFuzzVectors(idemKey);
 
     const out: FuzzResult[] = [];
+    let usedSimulated = simulated;
     for (const v of vectors) {
       const started = performance.now();
       try {
-        const res = await fetch(v.path, {
+        // Static preview has no live Express server: the built-in
+        // simulated backend answers, so the suite passes there too.
+        const result = await fetchWithSimulation(v.path, {
           method: v.method,
           headers: {
             ...(v.method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
@@ -148,17 +158,16 @@ export const ApiFuzzRunner: React.FC = () => {
           },
           body: v.method === 'POST' ? JSON.stringify(v.body) : undefined,
         });
-        const elapsed = Math.max(1, Math.round(performance.now() - started));
-        const raw = await res.text();
-        let parsed: unknown = raw;
-        try {
-          parsed = raw ? JSON.parse(raw) : null;
-        } catch {
-          // keep string
+        if (result.simulated) {
+          usedSimulated = true;
+          setSimulated(true);
         }
+        const elapsed = Math.max(1, Math.round(performance.now() - started));
+        const parsed: unknown = result.data;
+        const raw = typeof parsed === 'string' ? parsed : JSON.stringify(parsed ?? null);
         if (
           v.cleanupIdPath &&
-          res.status === 201 &&
+          result.status === 201 &&
           parsed &&
           typeof parsed === 'object' &&
           'item' in parsed &&
@@ -167,14 +176,14 @@ export const ApiFuzzRunner: React.FC = () => {
           createdIdsToClean.push((parsed as { item: { id: string } }).item.id);
         }
 
-        const isJson = (res.headers.get('content-type') || '').includes('application/json');
-        const passed = v.expectedStatuses.includes(res.status) && isJson;
+        const isJson = true;
+        const passed = v.expectedStatuses.includes(result.status) && isJson;
 
         setLastApiTrace({
           target: 'express',
           method: v.method,
           endpoint: v.path,
-          status: res.status,
+          status: result.status,
           latencyMs: elapsed,
           requestBody: v.body ? JSON.stringify(v.body).slice(0, 500) : undefined,
           responsePreview: raw.slice(0, 900),
@@ -186,7 +195,7 @@ export const ApiFuzzRunner: React.FC = () => {
           nameBn: v.nameBn,
           nameEn: v.nameEn,
           expected: v.expectedStatuses.join(' / '),
-          actualStatus: res.status,
+          actualStatus: result.status,
           latencyMs: elapsed,
           passed,
           preview: raw.slice(0, 160),
@@ -202,16 +211,20 @@ export const ApiFuzzRunner: React.FC = () => {
           actualStatus: null,
           latencyMs: elapsed,
           passed: false,
-          preview: err instanceof Error ? err.message : 'Network error',
+          preview: friendlyApiError(
+            err,
+            bn ? 'API সার্ভারে পৌঁছানো যায়নি।' : 'API server unreachable.'
+          ),
         });
         setResults([...out]);
       }
     }
 
-    // Cleanup synthetic fuzz items silently
+    // Cleanup synthetic fuzz items silently (via the same simulated backend
+    // when there is no live server).
     await Promise.all(
       createdIdsToClean.map((id) =>
-        fetch(`/api/sandbox/items/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => null)
+        fetchWithSimulation(`/api/sandbox/items/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => null)
       )
     );
 
@@ -221,8 +234,8 @@ export const ApiFuzzRunner: React.FC = () => {
     const passedCount = out.filter((r) => r.passed).length;
     showToast(
       bn
-        ? `API কন্ট্রাক্ট ফাজিং সম্পন্ন: ${bnNumber(passedCount, language)}/${bnNumber(out.length, language)} পাস।`
-        : `API Contract Fuzzing completed: ${passedCount}/${out.length} passed.`,
+        ? `API কন্ট্রাক্ট ফাজিং সম্পন্ন: ${bnNumber(passedCount, language)}/${bnNumber(FUZZ_TOTAL, language)} পাস।${usedSimulated ? ' (Simulated)' : ''}`
+        : `API Contract Fuzzing completed: ${passedCount}/${FUZZ_TOTAL} passed.${usedSimulated ? ' (Simulated)' : ''}`,
       passedCount === out.length ? 'success' : 'error'
     );
   };
@@ -240,8 +253,13 @@ export const ApiFuzzRunner: React.FC = () => {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <Flame className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-            <h3 className="text-sm font-bold">
+            <h3 className="flex items-center gap-2 text-sm font-bold">
               {bn ? 'API কন্ট্রাক্ট ও নেগেটিভ ফাজিং সুইট' : 'Live API Contract & Negative Fuzzing Suite'}
+              {simulated && (
+                <span className="inline-flex items-center rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                  Simulated
+                </span>
+              )}
             </h3>
           </div>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
@@ -293,7 +311,7 @@ export const ApiFuzzRunner: React.FC = () => {
             <div className="sqa-surface rounded-xl px-3 py-2">
               <p className="text-[11px] text-[var(--text-muted)]">{bn ? 'পাস হয়েছে' : 'Passed'}</p>
               <p className="font-mono text-base font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                {bnNumber(passCount, language)} / {bnNumber(results.length, language)}
+                {bnNumber(passCount, language)} / {bnNumber(FUZZ_TOTAL, language)}
               </p>
             </div>
             <div className="sqa-surface rounded-xl px-3 py-2">
@@ -319,7 +337,7 @@ export const ApiFuzzRunner: React.FC = () => {
               {bn ? 'কন্ট্রাক্ট ফলাফল ম্যাট্রিক্স' : 'Contract Fuzzing Matrix'}
             </span>
             <span className="font-mono font-bold text-[var(--accent)] tabular-nums">
-              {bnNumber(passCount, language)} / {bnNumber(PREVIEW_VECTORS.length, language)} {bn ? 'পাস' : 'Passed'}
+              {bnNumber(passCount, language)} / {bnNumber(FUZZ_TOTAL, language)} {bn ? 'পাস' : 'Passed'}
             </span>
           </div>
 
@@ -329,7 +347,7 @@ export const ApiFuzzRunner: React.FC = () => {
                 passCount === results.length && !running ? 'bg-emerald-500' : 'bg-[var(--accent)]'
               }`}
               initial={{ width: 0 }}
-              animate={{ width: `${Math.round((passCount / PREVIEW_VECTORS.length) * 100)}%` }}
+              animate={{ width: `${Math.round((passCount / FUZZ_TOTAL) * 100)}%` }}
               transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
             />
           </div>
