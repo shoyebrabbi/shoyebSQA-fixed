@@ -4,6 +4,7 @@ import { Check, CheckCircle2, Copy, History, KeyRound, Play, RotateCcw, ShieldCh
 import { SUPABASE_KEY, SUPABASE_URL } from '../../config/sqaConfig';
 import { useSqa } from '../../context/SqaContext';
 import { bnNumber, copyToClipboard, createLocalId } from '../../lib/formatters';
+import { fetchWithSimulation, friendlyApiError, maskApiKey } from '../../lib/simulatedBackend';
 import { saveGuestField } from '../../lib/guestStorage';
 import { supabase } from '../../lib/supabaseClient';
 import { ApiFuzzRunner } from '../sqa/ApiFuzzRunner';
@@ -171,6 +172,7 @@ export const ApiSandboxModule: React.FC = () => {
 
   // Response & History State
   const [running, setRunning] = useState(false);
+  const [simulated, setSimulated] = useState(false);
   const [statusText, setStatusText] = useState('—');
   const [statusCode, setStatusCode] = useState<number | null>(null);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
@@ -322,7 +324,7 @@ export const ApiSandboxModule: React.FC = () => {
 
     const parts = [
       `curl -i -X ${method} "${url}"`,
-      `  -H "apikey: ${SUPABASE_KEY}"`,
+      `  -H "apikey: ${maskApiKey(SUPABASE_KEY)}"`,
       `  -H "Authorization: Bearer <TOKEN>"`,
     ];
     if (method === 'POST') {
@@ -460,24 +462,22 @@ export const ApiSandboxModule: React.FC = () => {
         init.body = requestBodyText;
       }
 
-      const res = await fetch(url, init);
+      // Static preview has no live Express server: fall back to the
+      // built-in simulated backend and label it clearly in the UI.
+      const result = await fetchWithSimulation(url, init);
       const elapsed = performance.now() - started;
-      const raw = res.status === 204 ? '' : await res.text();
-      let parsed: unknown = raw || null;
-      try {
-        parsed = raw ? JSON.parse(raw) : null;
-      } catch {
-        // Keep plain text
-      }
+      const parsed: unknown = result.data;
+      const statusTextMap: Record<number, string> = {
+        200: 'OK', 201: 'Created', 204: 'No Content', 400: 'Bad Request',
+        401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found',
+        405: 'Method Not Allowed', 422: 'Unprocessable Entity',
+        429: 'Too Many Requests', 500: 'Internal Server Error',
+      };
+      const hdrs: Record<string, string> = { ...result.headers };
 
-      const hdrs: Record<string, string> = {};
-      ['x-request-id', 'x-ratelimit-remaining', 'retry-after', 'x-idempotent-replay', 'content-type'].forEach((h) => {
-        const val = res.headers.get(h);
-        if (val) hdrs[h] = val;
-      });
-
-      setStatusCode(res.status);
-      setStatusText(`${res.status} ${res.statusText}`);
+      setSimulated(result.simulated);
+      setStatusCode(result.status);
+      setStatusText(`${result.status} ${statusTextMap[result.status] ?? ''}`.trim());
       setLatencyMs(elapsed);
       setResponseHeaders(hdrs);
       setResponseBody(parsed);
@@ -485,34 +485,41 @@ export const ApiSandboxModule: React.FC = () => {
         target: 'express',
         method: expressMethod,
         endpoint: url,
-        status: res.status,
+        status: result.status,
         latencyMs: Math.round(elapsed),
       });
       setLastApiTrace({
         target: 'express',
         method: expressMethod,
         endpoint: url,
-        status: res.status,
+        status: result.status,
         latencyMs: Math.round(elapsed),
         requestId: hdrs['x-request-id'],
         requestBody: ['POST', 'PUT', 'PATCH'].includes(expressMethod) ? requestBodyText.slice(0, 600) : undefined,
-        responsePreview: (typeof parsed === 'string' ? parsed : JSON.stringify(parsed ?? raw, null, 2)).slice(0, 1200),
+        responsePreview: (typeof parsed === 'string' ? parsed : JSON.stringify(parsed ?? null, null, 2)).slice(0, 1200),
         capturedAt: new Date().toISOString(),
       });
       markChallengeActivity('testedApiSandbox');
 
-      if (!res.ok) {
+      if (!result.ok) {
         showToast(
-          bn ? `API প্রতিক্রিয়া: HTTP ${bnNumber(res.status, language)}` : `API response: HTTP ${res.status}`,
+          bn
+            ? `API প্রতিক্রিয়া: HTTP ${bnNumber(result.status, language)}${result.simulated ? ' (Simulated)' : ''}`
+            : `API response: HTTP ${result.status}${result.simulated ? ' (Simulated)' : ''}`,
           'error'
         );
       } else {
         showToast(
-          bn ? `API অনুরোধ সফল: HTTP ${bnNumber(res.status, language)}` : `API request succeeded: HTTP ${res.status}`
+          bn
+            ? `API অনুরোধ সফল: HTTP ${bnNumber(result.status, language)}${result.simulated ? ' (Simulated)' : ''}`
+            : `API request succeeded: HTTP ${result.status}${result.simulated ? ' (Simulated)' : ''}`
         );
       }
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Request failed';
+      const msg = friendlyApiError(
+        error,
+        bn ? 'API সার্ভারে পৌঁছানো যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Could not reach the API server. Please try again.'
+      );
       setStatusCode(null);
       setStatusText(bn ? 'অনুরোধ ত্রুটি' : 'Request Error');
       setLatencyMs(performance.now() - started);
@@ -525,14 +532,22 @@ export const ApiSandboxModule: React.FC = () => {
 
   const resetExpressSandbox = async () => {
     try {
-      const res = await fetch('/api/sandbox/reset', { method: 'POST' });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+      const result = await fetchWithSimulation('/api/sandbox/reset', { method: 'POST' });
+      if (!result.ok) {
+        throw new Error(`HTTP ${result.status}`);
       }
-      showToast(bn ? 'Express স্যান্ডবক্স ডেটা রিসেট হয়েছে।' : 'Express sandbox dataset reset.');
+      setSimulated(result.simulated);
+      showToast(
+        bn
+          ? `Express স্যান্ডবক্স ডেটা রিসেট হয়েছে।${result.simulated ? ' (Simulated)' : ''}`
+          : `Express sandbox dataset reset.${result.simulated ? ' (Simulated)' : ''}`
+      );
       await runExpressRequest();
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Reset failed';
+      const msg = friendlyApiError(
+        error,
+        bn ? 'রিসেট করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Reset failed. Please try again.'
+      );
       showToast(bn ? `রিসেট ব্যর্থ হয়েছে: ${msg}` : `Reset failed: ${msg}`, 'error');
     }
   };
@@ -748,7 +763,7 @@ export const ApiSandboxModule: React.FC = () => {
         showToast(`HTTP ${res.status}`, 'error');
       }
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Network error';
+      const msg = friendlyApiError(error, 'Network error');
       setStatusCode(null);
       setStatusText('Network Error');
       setLatencyMs(performance.now() - started);
@@ -1152,8 +1167,16 @@ export const ApiSandboxModule: React.FC = () => {
         <div className="min-w-0 w-full space-y-4 @xl:sticky @xl:top-20">
           <div className="sqa-subtle min-w-0 w-full rounded-xl p-3.5 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="text-sm font-bold">
+              <h3 className="flex items-center gap-2 text-sm font-bold">
                 {bn ? 'কাঁচা প্রতিক্রিয়া (Raw Response)' : 'Raw Response'}
+                {simulated && (
+                  <span
+                    title={bn ? 'লাইভ ব্যাকএন্ড নেই — অন্তর্নির্মিত সিমুলেটেড ব্যাকএন্ড থেকে উত্তর' : 'No live backend — answered by the built-in simulated backend'}
+                    className="inline-flex items-center rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300"
+                  >
+                    Simulated
+                  </span>
+                )}
               </h3>
               <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs text-[var(--text-muted)] tabular-nums">
                 {detectedResponseId && (
