@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useSqa } from '../../context/SqaContext';
 import { copyToClipboard } from '../../lib/formatters';
+import { fetchWithSimulation, friendlyApiError } from '../../lib/simulatedBackend';
 
 const STORAGE_KEY_USER_GEMINI = 'sqa_custom_gemini_api_key';
 
@@ -57,6 +58,11 @@ export const AiCopilotModule: React.FC = () => {
   const [context, setContext] = useState('Registration, Orders & REST API Sandbox');
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
+  // Explicit generation status: never silent nothing. On the static
+  // preview there is no live AI server, so the built-in offline
+  // fallback engine answers and the output is labelled "Simulated".
+  const [generateError, setGenerateError] = useState('');
+  const [outputSimulated, setOutputSimulated] = useState(false);
 
   const [testCasesSummary, setTestCasesSummary] = useState('');
   const [testCases, setTestCases] = useState<GeneratedTestCase[]>([]);
@@ -141,13 +147,17 @@ export const AiCopilotModule: React.FC = () => {
     }
 
     setLoading(true);
+    setGenerateError('');
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (customApiKey.trim()) {
         headers['x-gemini-api-key'] = customApiKey.trim();
       }
 
-      const res = await fetch('/api/ai/sqa-assist', {
+      // Static preview has no live AI server: the built-in offline
+      // intelligent fallback engine answers instead, so Generate always
+      // produces visible output in Guest Mode.
+      const result = await fetchWithSimulation('/api/ai/sqa-assist', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -158,22 +168,53 @@ export const AiCopilotModule: React.FC = () => {
           customApiKey: customApiKey.trim() || undefined,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const data = result.data as {
+        summary?: string;
+        testCases?: GeneratedTestCase[];
+        script?: string;
+      } & GeneratedBugDraft;
+      if (!result.ok) {
+        const errMsg =
+          (data as { error?: string }).error ||
+          `HTTP ${result.status}`;
+        throw new Error(errMsg);
+      }
+      setOutputSimulated(result.simulated);
 
       if (action === 'test-cases') {
         setTestCasesSummary(data.summary || '');
         setTestCases(Array.isArray(data.testCases) ? data.testCases : []);
+        if (!Array.isArray(data.testCases) || data.testCases.length === 0) {
+          throw new Error(
+            bn ? 'AI কোনো টেস্ট কেস তৈরি করতে পারেনি।' : 'The AI could not generate any test cases.'
+          );
+        }
       } else if (action === 'bug-report') {
         setBugDraft(data as GeneratedBugDraft);
       } else {
         setScriptOutput(data.script || '');
+        if (!data.script) {
+          throw new Error(
+            bn ? 'AI কোনো স্ক্রিপ্ট তৈরি করতে পারেনি।' : 'The AI could not generate a script.'
+          );
+        }
       }
 
       markChallengeActivity('usedAiCopilot');
-      showToast(bn ? 'AI QA আউটপুট তৈরি হয়েছে।' : 'AI QA output generated.');
+      showToast(
+        bn
+          ? `AI QA আউটপুট তৈরি হয়েছে।${result.simulated ? ' (অফলাইন সিমুলেটেড)' : ''}`
+          : `AI QA output generated.${result.simulated ? ' (Offline simulated)' : ''}`
+      );
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'AI request failed', 'error');
+      const msg = friendlyApiError(
+        error,
+        bn
+          ? 'AI আউটপুট তৈরি করা যায়নি। ইন্টারনেট সংযোগ যাচাই করে আবার চেষ্টা করুন।'
+          : 'AI output could not be generated. Check your connection and try again.'
+      );
+      setGenerateError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -521,6 +562,31 @@ export const AiCopilotModule: React.FC = () => {
           <span>{loading ? (bn ? 'AI বিশ্লেষণ চলছে…' : 'Generating…') : (bn ? 'তৈরি করুন' : 'Generate')}</span>
         </button>
       </form>
+
+      {/* Explicit generation error — Generate never fails silently. */}
+      <AnimatePresence>
+        {generateError && !loading && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            role="alert"
+            className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-200"
+          >
+            {generateError}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Offline fallback notice: output below came from the built-in engine. */}
+      {outputSimulated && !loading && !generateError && (testCases.length > 0 || bugDraft || scriptOutput) && (
+        <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-800 dark:text-amber-200">
+          {bn
+            ? 'Simulated: লাইভ AI সার্ভার নেই বলে অন্তর্নির্মিত অফলাইন ইঞ্জিন থেকে আউটপুট তৈরি হয়েছে। নিজের Gemini Key দিলে লাইভ মডেল কাজ করবে।'
+            : 'Simulated: No live AI server is available, so this output came from the built-in offline engine. Add your own Gemini key for the live model.'}
+        </p>
+      )}
 
       <AnimatePresence>
         {loading && (

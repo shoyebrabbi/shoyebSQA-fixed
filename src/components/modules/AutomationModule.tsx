@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Check, CheckCircle2, Copy, Download, Loader2, Play, Terminal, XCircle } from 'lucide-react';
 import { useSqa } from '../../context/SqaContext';
 import { bnNumber, calculateOrderAmounts, copyToClipboard } from '../../lib/formatters';
+import { fetchWithSimulation, friendlyApiError } from '../../lib/simulatedBackend';
 import { saveGuestField } from '../../lib/guestStorage';
 import type { AutomationEntry } from '../../types/sqa';
 import { CodeGeneratorPanel } from '../sqa/CodeGeneratorPanel';
@@ -40,7 +41,7 @@ export const AutomationModule: React.FC = () => {
   const [activeStepLabel, setActiveStepLabel] = useState('');
   const [consoleLogs, setConsoleLogs] = useState<string[]>([]);
   const [copiedLogs, setCopiedLogs] = useState(false);
-  const [resultFilter, setResultFilter] = useState<'all' | 'pass' | 'fail'>('all');
+  const [resultFilter, setResultFilter] = useState<'all' | 'pass' | 'fail' | 'unrun'>('all');
 
   const pushEntry = (
     entries: AutomationEntry[],
@@ -114,15 +115,16 @@ export const AutomationModule: React.FC = () => {
     setStep(4, 'GET /api/sandbox/items স্কিমা পরীক্ষা…', 'Probing GET /api/sandbox/items…');
     const t4 = performance.now();
     try {
-      const res = await fetch('/api/sandbox/items');
-      const data = await res.json();
-      const apiOk = res.status === 200 && Array.isArray(data.items);
+      // Static preview has no live server: the simulated backend answers.
+      const result = await fetchWithSimulation('/api/sandbox/items');
+      const data = result.data as { items?: unknown[] };
+      const apiOk = result.status === 200 && Array.isArray(data.items);
       pushEntry(entries, {
         nameBn: 'REST API GET /api/sandbox/items (HTTP 200 ও JSON স্কিমা)',
         nameEn: 'REST API GET /api/sandbox/items (HTTP 200 & JSON schema)',
         passed: apiOk,
         duration: Math.max(1, Math.round(performance.now() - t4)),
-        detail: `HTTP ${res.status} · items=${Array.isArray(data.items) ? data.items.length : 0}`,
+        detail: `HTTP ${result.status} · items=${Array.isArray(data.items) ? data.items.length : 0}${result.simulated ? ' · Simulated' : ''}`,
       }, 4);
     } catch (error) {
       pushEntry(entries, {
@@ -130,7 +132,7 @@ export const AutomationModule: React.FC = () => {
         nameEn: 'REST API GET /api/sandbox/items (HTTP 200 & JSON schema)',
         passed: false,
         duration: Math.max(1, Math.round(performance.now() - t4)),
-        detail: error instanceof Error ? error.message : 'Network error',
+        detail: friendlyApiError(error, 'API server unreachable.'),
       }, 4);
     }
 
@@ -138,7 +140,7 @@ export const AutomationModule: React.FC = () => {
     setStep(5, 'API CRUD লাইফসাইকেল (POST → PATCH → DELETE)…', 'Running API CRUD Lifecycle (POST → PATCH → DELETE)…');
     const t5 = performance.now();
     try {
-      const createRes = await fetch('/api/sandbox/items', {
+      const createResult = await fetchWithSimulation('/api/sandbox/items', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -149,29 +151,29 @@ export const AutomationModule: React.FC = () => {
           score: 88,
         }),
       });
-      const createdJson = await createRes.json();
+      const createdJson = createResult.data as { item?: { id?: string } };
       const createdId = createdJson?.item?.id;
       let patchStatus = 0;
       let deleteStatus = 0;
-      if (createRes.status === 201 && createdId) {
-        const patchRes = await fetch(`/api/sandbox/items/${encodeURIComponent(createdId)}`, {
+      if (createResult.status === 201 && createdId) {
+        const patchResult = await fetchWithSimulation(`/api/sandbox/items/${encodeURIComponent(createdId)}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: 'Blocked' }),
         });
-        patchStatus = patchRes.status;
-        const delRes = await fetch(`/api/sandbox/items/${encodeURIComponent(createdId)}`, {
+        patchStatus = patchResult.status;
+        const delResult = await fetchWithSimulation(`/api/sandbox/items/${encodeURIComponent(createdId)}`, {
           method: 'DELETE',
         });
-        deleteStatus = delRes.status;
+        deleteStatus = delResult.status;
       }
-      const crudOk = createRes.status === 201 && patchStatus === 200 && (deleteStatus === 200 || deleteStatus === 204);
+      const crudOk = createResult.status === 201 && patchStatus === 200 && (deleteStatus === 200 || deleteStatus === 204);
       pushEntry(entries, {
         nameBn: 'API লাইফসাইকেল: POST (২০০/২০১) → PATCH → DELETE ক্লিনআপ',
         nameEn: 'API Lifecycle: POST (201) → PATCH (200) → DELETE cleanup',
         passed: crudOk,
         duration: Math.max(1, Math.round(performance.now() - t5)),
-        detail: `POST=${createRes.status}, PATCH=${patchStatus}, DELETE=${deleteStatus}`,
+        detail: `POST=${createResult.status}, PATCH=${patchStatus}, DELETE=${deleteStatus}${createResult.simulated ? ' · Simulated' : ''}`,
       }, 5);
     } catch (error) {
       pushEntry(entries, {
@@ -179,7 +181,7 @@ export const AutomationModule: React.FC = () => {
         nameEn: 'API Lifecycle: POST (201) → PATCH (200) → DELETE cleanup',
         passed: false,
         duration: Math.max(1, Math.round(performance.now() - t5)),
-        detail: error instanceof Error ? error.message : 'CRUD lifecycle error',
+        detail: friendlyApiError(error, 'CRUD lifecycle error.'),
       }, 5);
     }
 
@@ -187,13 +189,13 @@ export const AutomationModule: React.FC = () => {
     setStep(6, 'Bearer Auth নিরাপত্তা পরীক্ষা (HTTP 401)…', 'Testing Auth Security Gate (HTTP 401)…');
     const t6 = performance.now();
     try {
-      const res = await fetch('/api/sandbox/items?requireAuth=true');
+      const result = await fetchWithSimulation('/api/sandbox/items?requireAuth=true');
       pushEntry(entries, {
         nameBn: 'API নিরাপত্তা: Bearer টোকেন ছাড়া requireAuth অনুরোধ HTTP 401-এ প্রত্যাখ্যান',
         nameEn: 'API Security: Missing Bearer rejects requireAuth with HTTP 401',
-        passed: res.status === 401,
+        passed: result.status === 401,
         duration: Math.max(1, Math.round(performance.now() - t6)),
-        detail: `HTTP ${res.status} returned when Authorization header omitted.`,
+        detail: `HTTP ${result.status} returned when Authorization header omitted.${result.simulated ? ' Simulated' : ''}`,
       }, 6);
     } catch (error) {
       pushEntry(entries, {
@@ -201,7 +203,7 @@ export const AutomationModule: React.FC = () => {
         nameEn: 'API Security: Missing Bearer rejects requireAuth with HTTP 401',
         passed: false,
         duration: Math.max(1, Math.round(performance.now() - t6)),
-        detail: error instanceof Error ? error.message : 'Network error',
+        detail: friendlyApiError(error, 'API server unreachable.'),
       }, 6);
     }
 
@@ -209,13 +211,13 @@ export const AutomationModule: React.FC = () => {
     setStep(7, 'আপলোড ও পাথ-ট্রাভার্সাল পরীক্ষা…', 'Testing Upload & Path-Traversal Guard…');
     const t7 = performance.now();
     try {
-      const [emptyRes, exeRes] = await Promise.all([
-        fetch('/api/sandbox/validate-upload', {
+      const [emptyResult, exeResult] = await Promise.all([
+        fetchWithSimulation('/api/sandbox/validate-upload', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ filename: 'empty.csv', mimeType: 'text/csv', sizeBytes: 0 }),
         }),
-        fetch('/api/sandbox/validate-upload', {
+        fetchWithSimulation('/api/sandbox/validate-upload', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ filename: '../../evil.exe', mimeType: 'application/x-msdownload', sizeBytes: 512 }),
@@ -224,9 +226,9 @@ export const AutomationModule: React.FC = () => {
       pushEntry(entries, {
         nameBn: 'ফাইল আপলোড এজ-কেস: ০-বাইট ও .exe ফাইল HTTP 400-এ প্রত্যাখ্যান',
         nameEn: 'Upload Security: 0-byte & .exe rejected with HTTP 400',
-        passed: emptyRes.status === 400 && exeRes.status === 400,
+        passed: emptyResult.status === 400 && exeResult.status === 400,
         duration: Math.max(1, Math.round(performance.now() - t7)),
-        detail: `0-byte=${emptyRes.status}, path-traversal-exe=${exeRes.status}`,
+        detail: `0-byte=${emptyResult.status}, path-traversal-exe=${exeResult.status}${emptyResult.simulated ? ' · Simulated' : ''}`,
       }, 7);
     } catch (error) {
       pushEntry(entries, {
@@ -234,7 +236,7 @@ export const AutomationModule: React.FC = () => {
         nameEn: 'Upload Security: 0-byte & .exe rejected with HTTP 400',
         passed: false,
         duration: Math.max(1, Math.round(performance.now() - t7)),
-        detail: error instanceof Error ? error.message : 'Network error',
+        detail: friendlyApiError(error, 'Upload validation unavailable.'),
       }, 7);
     }
 
@@ -244,8 +246,23 @@ export const AutomationModule: React.FC = () => {
     const t8 = performance.now();
     const hasHeader = Boolean(document.querySelector('header'));
     const hasMain = Boolean(document.querySelector('main'));
-    const brokenImages = Array.from(document.querySelectorAll('img')).filter(
-      (img) => img.complete && img.naturalWidth === 0
+    // Wait for in-flight images to settle, then actually probe load
+    // state: a still-loading or failed image must not be reported as
+    // "0 broken images". Images that never finish loading count too.
+    await new Promise((r) => window.setTimeout(r, 350));
+    const imgEls = Array.from(document.querySelectorAll('img'));
+    await Promise.all(
+      imgEls.map((img) =>
+        img.complete
+          ? Promise.resolve()
+          : Promise.race([
+              img.decode().then(() => undefined).catch(() => undefined),
+              new Promise((r) => window.setTimeout(r, 800)),
+            ])
+      )
+    );
+    const brokenImages = imgEls.filter(
+      (img) => !img.complete || img.naturalWidth === 0 || !img.getAttribute('src')
     ).length;
     const uiHealthy = !bugToggles.uiOverlapAndBrokenImage && hasHeader && hasMain && brokenImages === 0;
     pushEntry(entries, {
@@ -300,8 +317,13 @@ export const AutomationModule: React.FC = () => {
     showToast(bn ? 'অটোমেশন JSON রিপোর্ট ডাউনলোড হয়েছে।' : 'Automation JSON report exported.');
   };
 
+  // Filter counts are derived from the 8-scenario list itself, never from
+  // a possibly stale/partial entries array — All/Pass/Fail/Unrun always
+  // add up to 8, matching the scenario list shown above.
+  const TOTAL_SCENARIOS = AUTOMATION_STEPS.length;
   const passedTotal = automationEntries.filter((e) => e.passed).length;
-  const failedTotal = automationEntries.length - passedTotal;
+  const failedTotal = automationEntries.filter((e) => !e.passed).length;
+  const unrunTotal = Math.max(0, TOTAL_SCENARIOS - automationEntries.length);
   const maxDuration = useMemo(
     () => Math.max(1, ...automationEntries.map((e) => e.duration)),
     [automationEntries]
@@ -309,8 +331,15 @@ export const AutomationModule: React.FC = () => {
   const filteredEntries = useMemo(() => {
     if (resultFilter === 'pass') return automationEntries.filter((e) => e.passed);
     if (resultFilter === 'fail') return automationEntries.filter((e) => !e.passed);
+    if (resultFilter === 'unrun') return [];
     return automationEntries;
   }, [automationEntries, resultFilter]);
+  // Placeholder rows for scenarios with no entry yet (stale/partial runs),
+  // so the list always shows all 8 scenarios.
+  const unrunSteps = useMemo(
+    () => AUTOMATION_STEPS.filter((step) => !automationEntries[step.num - 1]),
+    [automationEntries]
+  );
 
   return (
     <div className="space-y-6">
@@ -374,8 +403,8 @@ export const AutomationModule: React.FC = () => {
                 ? activeStepLabel
                 : automationEntries.length > 0
                 ? bn
-                  ? `${bnNumber(passedTotal, language)} / ${bnNumber(automationEntries.length, language)} অ্যাসারশন পাস করেছে`
-                  : `${passedTotal} of ${automationEntries.length} assertions passed`
+                  ? `${bnNumber(passedTotal, language)} / ${bnNumber(TOTAL_SCENARIOS, language)} অ্যাসারশন পাস করেছে`
+                  : `${passedTotal} of ${TOTAL_SCENARIOS} assertions passed`
                 : bn
                 ? 'লাইভ অ্যাসারশন ফলাফল দেখতে উপরের "সব পরীক্ষা চালান" বোতামে ক্লিক করুন।'
                 : 'Click "Run All Assertions" above to execute the 8-point live regression suite.'}
@@ -386,9 +415,9 @@ export const AutomationModule: React.FC = () => {
             <RadialGauge
               percent={
                 running
-                  ? Math.round((automationEntries.length / 8) * 100)
+                  ? Math.round((automationEntries.length / TOTAL_SCENARIOS) * 100)
                   : automationEntries.length > 0
-                  ? Math.round((passedTotal / automationEntries.length) * 100)
+                  ? Math.round((passedTotal / TOTAL_SCENARIOS) * 100)
                   : 0
               }
               size={50}
@@ -464,9 +493,10 @@ export const AutomationModule: React.FC = () => {
               <div className="sqa-surface inline-flex rounded-lg p-0.5">
                 {(
                   [
-                    { key: 'all', label: bn ? `সব (${bnNumber(automationEntries.length, language)})` : `All (${automationEntries.length})` },
+                    { key: 'all', label: bn ? `সব (${bnNumber(TOTAL_SCENARIOS, language)})` : `All (${TOTAL_SCENARIOS})` },
                     { key: 'pass', label: bn ? `পাস (${bnNumber(passedTotal, language)})` : `Pass (${passedTotal})` },
                     { key: 'fail', label: bn ? `ফেইল (${bnNumber(failedTotal, language)})` : `Fail (${failedTotal})` },
+                    { key: 'unrun', label: bn ? `চালানো হয়নি (${bnNumber(unrunTotal, language)})` : `Unrun (${unrunTotal})` },
                   ] as const
                 ).map((item) => {
                   const active = resultFilter === item.key;
@@ -539,6 +569,28 @@ export const AutomationModule: React.FC = () => {
                 </motion.div>
               );
             })}
+            {(resultFilter === 'all' || resultFilter === 'unrun') &&
+              unrunSteps.map((step) => (
+                <div
+                  key={`unrun-${step.num}`}
+                  className="sqa-surface rounded-xl p-3.5 opacity-75"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <span className="mt-0.5 font-mono text-[10px] shrink-0 opacity-70">0{step.num}</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold">{bn ? step.bn : step.en}</p>
+                        <p className="mt-0.5 break-words font-mono text-xs text-[var(--text-muted)]">
+                          {bn ? 'এখনো চালানো হয়নি — "সব পরীক্ষা চালান" চাপুন।' : 'Not run yet — click "Run All Assertions".'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-[var(--text-muted)]">
+                      UNRUN
+                    </span>
+                  </div>
+                </div>
+              ))}
           </div>
         )}
 
