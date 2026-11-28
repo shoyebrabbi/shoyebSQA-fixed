@@ -123,8 +123,12 @@ export const OrdersModule: React.FC = () => {
         tc.expectedTotal === null
           ? calc.total >= 0 && calc.valid === tc.expectedValid
           : calc.total === tc.expectedTotal;
-      const passed = actualValid === tc.expectedValid && mathOk;
-      return { ...tc, calc, actualValid, passed };
+      // A quantity below 1 FAILS the rule — it must never display PASS
+      // (even though the amount is safely clamped to ৳0). Only a valid
+      // order can pass a rule.
+      const invalidQty = tc.quantity < 1;
+      const passed = invalidQty ? false : actualValid === tc.expectedValid && mathOk;
+      return { ...tc, calc, actualValid, passed, invalidQty };
     });
   }, [bugToggles.negativeQuantity]);
 
@@ -146,8 +150,8 @@ export const OrdersModule: React.FC = () => {
           ? `সব ${bnNumber(ruleResults.length, language)}টি ব্যবসায়িক নিয়ম পাস করেছে।`
           : `All ${ruleResults.length} order rules passed.`
         : bn
-        ? `${bnNumber(rulePassCount, language)}/${bnNumber(ruleResults.length, language)} পাস · ${bnNumber(failed, language)}টি ডিফেক্ট শনাক্ত হয়েছে।`
-        : `${rulePassCount}/${ruleResults.length} passed · ${failed} defect(s) detected.`,
+        ? `${bnNumber(rulePassCount, language)}/${bnNumber(ruleResults.length, language)} পাস · ${bnNumber(failed, language)}টি ফেইল হয়েছে (পরিমাণ < ১ হলে নিয়ম ফেইল করে)।`
+        : `${rulePassCount}/${ruleResults.length} passed · ${failed} failed (qty < 1 fails the rule).`,
       failed === 0 ? 'success' : 'error'
     );
   };
@@ -684,6 +688,11 @@ export const OrdersModule: React.FC = () => {
                   <td className="py-2.5 pr-3">
                     {!rulesChecked ? (
                       <span className="text-[var(--text-muted)]">{bn ? 'অপেক্ষমাণ' : 'Not run'}</span>
+                    ) : row.invalidQty ? (
+                      <span className="inline-flex items-center gap-1 font-semibold text-rose-700 dark:text-rose-300">
+                        <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{bn ? 'ফেইল' : 'FAIL'}</span>
+                      </span>
                     ) : row.passed ? (
                       <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />

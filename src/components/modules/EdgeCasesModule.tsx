@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, ArrowUpDown, CheckCircle2, Clock, FileWarning, RefreshCw, UploadCloud, XCircle } from 'lucide-react';
 import { useSqa } from '../../context/SqaContext';
 import { bnNumber } from '../../lib/formatters';
+import { fetchWithSimulation, friendlyApiError } from '../../lib/simulatedBackend';
 
 interface UploadValidationResult {
   valid: boolean;
@@ -48,6 +49,7 @@ export const EdgeCasesModule: React.FC = () => {
   // File Upload Validation state
   const [uploadResult, setUploadResult] = useState<UploadValidationResult | null>(null);
   const [uploadStatus, setUploadStatus] = useState<number | null>(null);
+  const [uploadSimulated, setUploadSimulated] = useState(false);
   const [validatingUpload, setValidatingUpload] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
@@ -65,23 +67,30 @@ export const EdgeCasesModule: React.FC = () => {
   const validateFilePayload = async (payload: { filename: string; mimeType: string; sizeBytes: number }) => {
     setValidatingUpload(true);
     try {
-      const res = await fetch('/api/sandbox/validate-upload', {
+      // Static preview has no live server: the built-in simulated
+      // backend validates the upload and the result is labelled.
+      const result = await fetchWithSimulation('/api/sandbox/validate-upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as UploadValidationResult;
-      setUploadStatus(res.status);
+      const data = result.data as UploadValidationResult;
+      setUploadSimulated(result.simulated);
+      setUploadStatus(result.status);
       setUploadResult(data);
       markChallengeActivity('testedUploadEdgeCase');
       showToast(
         data.valid
-          ? bn ? 'ফাইল যাচাই পাস করেছে (HTTP 200)।' : 'File validation passed (HTTP 200).'
-          : bn ? 'এজ-কেস প্রত্যাখ্যাত হয়েছে (HTTP 400)।' : 'Edge case rejected as expected (HTTP 400).',
+          ? bn ? `ফাইল যাচাই পাস করেছে (HTTP 200)${result.simulated ? ' (Simulated)' : ''}।` : `File validation passed (HTTP 200)${result.simulated ? ' (Simulated)' : ''}.`
+          : bn ? `এজ-কেস প্রত্যাখ্যাত হয়েছে (HTTP 400)${result.simulated ? ' (Simulated)' : ''}।` : `Edge case rejected as expected (HTTP 400)${result.simulated ? ' (Simulated)' : ''}.`,
         data.valid ? 'success' : 'info'
       );
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Upload validation failed', 'error');
+      const msg = friendlyApiError(
+        error,
+        bn ? 'আপলোড যাচাই করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Upload validation is unavailable. Please try again.'
+      );
+      showToast(msg, 'error');
     } finally {
       setValidatingUpload(false);
     }
@@ -130,13 +139,13 @@ export const EdgeCasesModule: React.FC = () => {
       const startOffsetMs = Math.max(0, Math.round(reqStart - batchStart));
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (key) headers['Idempotency-Key'] = key;
-      const res = await fetch('/api/sandbox/items', { method: 'POST', headers, body });
-      const data = await res.json();
+      const result = await fetchWithSimulation('/api/sandbox/items', { method: 'POST', headers, body });
+      const data = result.data as { item?: { id?: string } };
       const durationMs = Math.max(1, Math.round(performance.now() - reqStart));
       return {
         call: callIndex,
-        status: res.status,
-        replay: res.headers.get('X-Idempotent-Replay') || 'false',
+        status: result.status,
+        replay: result.headers['x-idempotent-replay'] || 'false',
         itemId: data?.item?.id || 'N/A',
         startOffsetMs,
         durationMs,
@@ -148,7 +157,11 @@ export const EdgeCasesModule: React.FC = () => {
       setRaceLogs(results);
       markChallengeActivity('testedUploadEdgeCase');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Concurrency test failed', 'error');
+      const msg = friendlyApiError(
+        error,
+        bn ? 'কনকারেন্সি পরীক্ষা চালানো যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Concurrency test is unavailable. Please try again.'
+      );
+      showToast(msg, 'error');
     } finally {
       setRaceRunning(false);
     }
@@ -295,6 +308,11 @@ export const EdgeCasesModule: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2 font-mono font-semibold">
                   <span className={uploadResult.valid ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
                     {uploadResult.valid ? 'VALID' : 'REJECTED'} · HTTP {uploadStatus}
+                    {uploadSimulated && (
+                      <span className="ml-2 inline-flex items-center rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                        Simulated
+                      </span>
+                    )}
                   </span>
                   <span className="min-w-0 truncate">{uploadResult.sanitizedFilename}</span>
                 </div>
