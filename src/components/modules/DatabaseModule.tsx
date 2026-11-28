@@ -1377,8 +1377,9 @@ export const DatabaseModule: React.FC = () => {
                     {sqlPlan.steps.map((st, sIdx) => (
                       <div key={sIdx} className="sqa-surface flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 font-mono text-[11px]">
                         <div className="min-w-0 flex-1">
-                          <span className="font-bold text-[var(--accent)]">{'→ '.repeat(sIdx + 1)}{st.node}</span>{' '}
-                          <span className="text-[var(--text-primary)]">on {st.target}</span>
+                          <span className="font-bold text-[var(--accent)]">
+                            {`${'→ '.repeat(sIdx + 1)}${st.node} on ${st.target}`}
+                          </span>{' '}
                           <span className="ml-2 font-sans text-[var(--text-muted)]">({bn ? st.noteBn : st.noteEn})</span>
                         </div>
                         <span className="shrink-0 text-[var(--text-muted)] tabular-nums">
