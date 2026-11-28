@@ -892,7 +892,7 @@ const DashboardShell: React.FC = () => {
             className="sqa-surface-interactive group flex h-full min-w-0 flex-col justify-between rounded-2xl p-3.5 sm:p-4 text-left"
           >
             <div className="flex w-full items-center justify-between gap-2 text-[11px] sm:text-xs font-medium text-[var(--text-muted)]">
-              <span className="truncate">{bn ? 'নিবন্ধিত ব্যবহারকারী' : 'Registered Test Users'}</span>
+              <span className="break-words leading-tight max-[480px]:text-[11px]">{bn ? 'নিবন্ধিত ব্যবহারকারী' : 'Registered Test Users'}</span>
               <Users className="sqa-ui-icon h-4 w-4 shrink-0 transition-transform group-hover:scale-110" aria-hidden="true" />
             </div>
             <div className="mt-2.5 flex items-baseline justify-between gap-2">
@@ -912,7 +912,7 @@ const DashboardShell: React.FC = () => {
             className="sqa-surface-interactive group flex h-full min-w-0 flex-col justify-between rounded-2xl p-3.5 sm:p-4 text-left"
           >
             <div className="flex w-full items-center justify-between gap-2 text-[11px] sm:text-xs font-medium text-[var(--text-muted)]">
-              <span className="truncate">{bn ? 'সংরক্ষিত অর্ডার' : 'Saved Orders'}</span>
+              <span className="break-words leading-tight max-[480px]:text-[11px]">{bn ? 'সংরক্ষিত অর্ডার' : 'Saved Orders'}</span>
               <ShoppingBag className="sqa-ui-icon h-4 w-4 shrink-0 transition-transform group-hover:scale-110" aria-hidden="true" />
             </div>
             <div className="mt-2.5 flex items-baseline justify-between gap-2">
@@ -932,7 +932,7 @@ const DashboardShell: React.FC = () => {
             className="sqa-surface-interactive group flex h-full min-w-0 flex-col justify-between rounded-2xl p-3.5 sm:p-4 text-left"
           >
             <div className="flex w-full items-center justify-between gap-2 text-[11px] sm:text-xs font-medium text-[var(--text-muted)]">
-              <span className="truncate">{bn ? 'সক্রিয় বাগ প্রতিবেদন' : 'Open Bug Reports'}</span>
+              <span className="break-words leading-tight max-[480px]:text-[11px]">{bn ? 'সক্রিয় বাগ প্রতিবেদন' : 'Open Bug Reports'}</span>
               <Bug className="sqa-ui-icon h-4 w-4 shrink-0 transition-transform group-hover:scale-110" aria-hidden="true" />
             </div>
             <div className="mt-2.5 flex items-baseline justify-between gap-2">
@@ -954,10 +954,10 @@ const DashboardShell: React.FC = () => {
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-[var(--text-muted)]">
                 <ClipboardCheck className="sqa-ui-icon h-3.5 w-3.5 shrink-0 transition-transform group-hover:scale-110" aria-hidden="true" />
-                <span className="truncate">{bn ? 'টেস্ট স্যুট চেকলিস্ট' : 'Suite Checklist'}</span>
+                <span className="break-words leading-tight max-[480px]:text-[11px]">{bn ? 'টেস্ট স্যুট চেকলিস্ট' : 'Suite Checklist'}</span>
               </div>
               <div className="flex items-baseline gap-2">
-                <p className="font-mono text-xl sm:text-[1.5rem] font-extrabold tabular-nums">
+                <p className="font-mono text-xl sm:text-[1.5rem] font-extrabold tabular-nums whitespace-nowrap">
                   {bnNumber(suiteResults.size, language)} / {bnNumber(SUITE_CASES.length, language)}
                 </p>
                 <ArrowUpRight className="h-3.5 w-3.5 text-[var(--accent)] opacity-0 -translate-x-0.5 translate-y-0.5 transition-all group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0" aria-hidden="true" />
@@ -1035,7 +1035,7 @@ const DashboardShell: React.FC = () => {
         >
           <aside
             aria-label={bn ? 'SQA মডিউলসমূহ' : 'SQA Modules'}
-            className="sqa-surface sqa-scroll sticky top-20 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-2xl p-2.5 md:block lg:p-3"
+            className="sqa-surface sqa-scroll sticky top-24 hidden max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-2xl p-2.5 md:block lg:p-3"
           >
             <div role="tablist" aria-orientation="vertical">
               <ModuleNavRail
@@ -1073,7 +1073,7 @@ const DashboardShell: React.FC = () => {
           {/* Main Active Module Canvas */}
           <section
             role="tabpanel"
-            className="@container sqa-instrument-deck min-w-0 w-full rounded-2xl p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-5"
+            className="@container sqa-instrument-deck min-w-0 w-full scroll-mt-24 rounded-2xl p-3.5 sm:p-5 lg:p-6 space-y-4 sm:space-y-5"
           >
             {/* Contextual Breadcrumb & Sequential A–Z Module Stepper */}
             {currentTabMeta && (
@@ -1585,8 +1585,9 @@ const DashboardShell: React.FC = () => {
         )}
       </AnimatePresence>
 
-      {/* Toasts (positioned cleanly above Mobile Bottom Dock on small screens) */}
-      <div aria-live="polite" className="fixed bottom-16 left-3 right-3 z-50 flex flex-col gap-2 sm:bottom-4 sm:left-auto sm:right-4 sm:max-w-sm">
+      {/* Toasts: max 2 visible (capped in SqaContext), auto-dismiss ~4s,
+          raised above the mobile bottom dock so they never cover navigation */}
+      <div aria-live="polite" className="fixed bottom-20 left-3 right-3 z-50 flex flex-col gap-2 sm:bottom-4 sm:left-auto sm:right-4 sm:max-w-sm">
         <AnimatePresence>
           {toasts.map((toast) => {
             const ToastIcon =
