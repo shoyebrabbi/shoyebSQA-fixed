@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Check, Code2, Copy, Download, Sparkles } from 'lucide-react';
 import { useSqa } from '../../context/SqaContext';
 import { copyToClipboard } from '../../lib/formatters';
+import { getAppBaseUrl } from '../../lib/simulatedBackend';
 
 type GeneratorFramework = 'playwright' | 'cypress' | 'curl';
 type ScenarioId = 'reg_bva' | 'order_coupon' | 'api_contract' | 'bug_audit' | 'custom_flow';
@@ -27,10 +28,11 @@ function escapeRegexLiteral(val: string): string {
   return val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Live origin first (so generated code targets the deployed site), localhost only as fallback.
+// Live origin + app base path first (so generated code opens the hub
+// itself, e.g. https://shoyebrabbi.github.io/shoyebSQA-fixed), localhost
+// only as fallback when running locally.
 function getDefaultBaseUrl(): string {
-  if (typeof window !== 'undefined' && window.location.origin) return window.location.origin;
-  return 'http://localhost:3000';
+  return getAppBaseUrl();
 }
 
 export const CodeGeneratorPanel: React.FC = () => {
