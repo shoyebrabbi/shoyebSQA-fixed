@@ -27,14 +27,14 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
       aria-label={bn ? 'মোবাইল দ্রুত নেভিগেশন' : 'Mobile Quick Navigation'}
       className="sqa-glass fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--border-subtle)] sm:hidden"
     >
-      <div className="grid h-14 grid-cols-4 items-center px-1">
+      <div className="grid h-14 grid-cols-4 items-center px-1 max-[480px]:h-[3.25rem] max-[480px]:px-0.5">
         <button
           type="button"
           onClick={onOpenDrawer}
-          className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg text-[var(--text-muted)] active:scale-95 transition"
+          className="flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-[var(--text-muted)] active:scale-95 transition"
         >
           <LayoutGrid className="h-[18px] w-[18px] text-[var(--accent)]" aria-hidden="true" />
-          <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
+          <span className="text-[10px] max-[480px]:text-[9px] font-semibold tracking-tight whitespace-nowrap">
             {bn ? 'মডিউল' : 'Modules'}
           </span>
         </button>
@@ -42,7 +42,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
         <button
           type="button"
           onClick={() => onSelectTab('suite')}
-          className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg active:scale-95 transition ${
+          className={`relative flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg active:scale-95 transition ${
             activeTab === 'suite' ? 'text-[var(--accent)] font-bold' : 'text-[var(--text-muted)] font-medium'
           }`}
         >
@@ -63,15 +63,16 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
             </>
           )}
           <ClipboardCheck className="relative z-10 h-[18px] w-[18px]" aria-hidden="true" />
-          <span className="relative z-10 text-[10px] tracking-tight whitespace-nowrap">
-            {bn ? 'টেস্ট স্যুট' : 'Test Suite'}
+          <span className="relative z-10 text-[10px] max-[480px]:text-[9px] tracking-tight whitespace-nowrap">
+            <span className="hidden min-[481px]:inline">{bn ? 'টেস্ট স্যুট' : 'Test Suite'}</span>
+            <span className="min-[481px]:hidden">{bn ? 'স্যুট' : 'Suite'}</span>
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => onSelectTab('bugs')}
-          className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg active:scale-95 transition ${
+          className={`relative flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg active:scale-95 transition ${
             activeTab === 'bugs' ? 'text-[var(--accent)] font-bold' : 'text-[var(--text-muted)] font-medium'
           }`}
         >
@@ -99,7 +100,7 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
               </span>
             )}
           </div>
-          <span className="relative z-10 text-[10px] tracking-tight whitespace-nowrap">
+          <span className="relative z-10 text-[10px] max-[480px]:text-[9px] tracking-tight whitespace-nowrap">
             {bn ? 'বাগ লগ' : 'Bugs'}
           </span>
         </button>
@@ -107,10 +108,10 @@ export const MobileBottomDock: React.FC<MobileBottomDockProps> = ({
         <button
           type="button"
           onClick={onOpenGuide}
-          className="flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg text-[var(--text-muted)] active:scale-95 transition"
+          className="flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-[var(--text-muted)] active:scale-95 transition"
         >
           <BookOpen className="h-[18px] w-[18px]" aria-hidden="true" />
-          <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
+          <span className="text-[10px] max-[480px]:text-[9px] font-semibold tracking-tight whitespace-nowrap">
             {bn ? 'A–Z গাইড' : 'Guide'}
           </span>
         </button>

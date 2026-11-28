@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import { useOnlineStatus } from '../hooks/usePWAInstall';
+import { fetchWithSimulation } from '../lib/simulatedBackend';
 import type { Language } from '../types/sqa';
 
 export const OfflineBanner: React.FC<{ language: Language }> = ({ language }) => {
@@ -11,8 +12,12 @@ export const OfflineBanner: React.FC<{ language: Language }> = ({ language }) =>
   const checkConnection = async () => {
     setChecking(true);
     try {
-      await fetch('/api/health', { cache: 'no-store' });
-      window.dispatchEvent(new Event('online'));
+      // Answered by the simulated backend on the static preview, so the
+      // retry check works there too; only a real 200 + ok:true counts.
+      const result = await fetchWithSimulation('/api/health', { cache: 'no-store' });
+      const bodyOk =
+        result.data && typeof result.data === 'object' && (result.data as { ok?: unknown }).ok === true;
+      if (result.status === 200 && bodyOk) window.dispatchEvent(new Event('online'));
     } catch {
       // Remain in offline mode if unreachable
     } finally {

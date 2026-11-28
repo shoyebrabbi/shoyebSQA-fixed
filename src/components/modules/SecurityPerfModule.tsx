@@ -4,6 +4,7 @@ import { Activity, AlertTriangle, Bug, Check, CheckCircle2, Copy, Database, Gaug
 import { SUPABASE_KEY, SUPABASE_URL } from '../../config/sqaConfig';
 import { useSqa } from '../../context/SqaContext';
 import { bnNumber, copyToClipboard } from '../../lib/formatters';
+import { fetchWithSimulation, friendlyApiError } from '../../lib/simulatedBackend';
 import { supabase } from '../../lib/supabaseClient';
 import { LatencySparkChart, RadialGauge } from '../ui/MotionPrimitives';
 
@@ -77,6 +78,10 @@ export const SecurityPerfModule: React.FC = () => {
   const [headerChecks, setHeaderChecks] = useState<SecurityHeaderCheck[]>([]);
   const [auditedAt, setAuditedAt] = useState<string>('');
   const [auditingHeaders, setAuditingHeaders] = useState(false);
+  const [headersSimulated, setHeadersSimulated] = useState(false);
+  // True only when at least one /api/health probe returned HTTP 200 with
+  // ok:true. SLA PASS is never shown on a failed (e.g. 404) probe.
+  const [healthOk, setHealthOk] = useState(false);
 
   const [sqliLabInput, setSqliLabInput] = useState("' OR '1'='1");
   const [rlsRole, setRlsRole] = useState<RlsRole>('authenticated');
@@ -123,15 +128,26 @@ export const SecurityPerfModule: React.FC = () => {
   const runApiLatencyBenchmark = async () => {
     setRunningBench(true);
     const samples: number[] = [];
+    let anyProbeOk = false;
     for (let i = 0; i < 5; i += 1) {
       const start = performance.now();
       try {
-        await fetch('/api/health', { cache: 'no-store' });
-        samples.push(Math.round((performance.now() - start) * 100) / 100);
+        // Static preview has no live server: the simulated backend
+        // answers /api/health. A 404/failed probe is NOT counted — it
+        // must never produce an "SLA PASS".
+        const result = await fetchWithSimulation('/api/health', { cache: 'no-store' });
+        const bodyOk = Boolean(
+          result.data && typeof result.data === 'object' && (result.data as { ok?: unknown }).ok === true
+        );
+        if (result.status === 200 && bodyOk) {
+          anyProbeOk = true;
+          samples.push(Math.round((performance.now() - start) * 100) / 100);
+        }
       } catch {
         // skip failed probe
       }
     }
+    setHealthOk(anyProbeOk);
     if (samples.length > 0) {
       const sorted = [...samples].sort((a, b) => a - b);
       const minMs = sorted[0];
@@ -142,11 +158,15 @@ export const SecurityPerfModule: React.FC = () => {
       setApiLatencyStats({ minMs, avgMs, p95Ms, maxMs, samples });
       showToast(
         bn
-          ? `৫টি API প্রোব সম্পন্ন · p95 = ${bnNumber(p95Ms, language)} ms`
-          : `5 API probes completed · p95 = ${p95Ms} ms`
+          ? `${bnNumber(samples.length, language)}টি API প্রোব সম্পন্ন · p95 = ${bnNumber(p95Ms, language)} ms`
+          : `${samples.length} API probes completed · p95 = ${p95Ms} ms`
       );
     } else {
-      showToast(bn ? 'API বেঞ্চমার্ক ব্যর্থ হয়েছে।' : 'API latency benchmark failed.', 'error');
+      setApiLatencyStats(null);
+      showToast(
+        bn ? 'API health probe ব্যর্থ হয়েছে — SLA যাচাই করা যায়নি।' : 'API health probe failed — SLA could not be verified.',
+        'error'
+      );
     }
     setRunningBench(false);
   };
@@ -222,15 +242,27 @@ export const SecurityPerfModule: React.FC = () => {
     if (isGuestMode) {
       try {
         const apiStart = performance.now();
-        const res = await fetch('/api/health');
+        const result = await fetchWithSimulation('/api/health');
         const apiMs = Math.round((performance.now() - apiStart) * 100) / 100;
+        const bodyOk = Boolean(
+          result.data && typeof result.data === 'object' && (result.data as { ok?: unknown }).ok === true
+        );
+        setHealthOk(result.status === 200 && bodyOk);
         setLoadResult(
-          bn
-            ? `Guest সেশনে স্থানীয় নমুনা: ${bnNumber(settled.length, language)} / ১০০ (${bnNumber(localMs, language)} ms) · Express Health চেক: HTTP ${bnNumber(res.status, language)} (${bnNumber(apiMs, language)} ms)।`
-            : `Guest-session local samples: ${settled.length} / 100 (${localMs} ms) · Express health probe: HTTP ${res.status} (${apiMs} ms).`
+          result.status === 200 && bodyOk
+            ? bn
+              ? `Guest সেশনে স্থানীয় নমুনা: ${bnNumber(settled.length, language)} / ১০০ (${bnNumber(localMs, language)} ms) · Express Health চেক: HTTP ${bnNumber(result.status, language)} (${bnNumber(apiMs, language)} ms)${result.simulated ? ' (Simulated)' : ''}।`
+              : `Guest-session local samples: ${settled.length} / 100 (${localMs} ms) · Express health probe: HTTP ${result.status} (${apiMs} ms)${result.simulated ? ' (Simulated)' : ''}.`
+            : bn
+            ? `স্থানীয় নমুনা: ${bnNumber(settled.length, language)} / ১০০ (${bnNumber(localMs, language)} ms) · Express Health probe ব্যর্থ: HTTP ${bnNumber(result.status, language)} — SLA যাচাই করা যায়নি।`
+            : `Local samples: ${settled.length} / 100 (${localMs} ms) · Express health probe failed: HTTP ${result.status} — SLA could not be verified.`
         );
       } catch (error) {
-        const msg = error instanceof Error ? error.message : 'Request failed';
+        setHealthOk(false);
+        const msg = friendlyApiError(
+          error,
+          bn ? 'API সার্ভারে পৌঁছানো যায়নি।' : 'Could not reach the API server.'
+        );
         setLoadResult(
           bn
             ? `স্থানীয় নমুনা: ${bnNumber(settled.length, language)} / ১০০ (${bnNumber(localMs, language)} ms) · Express Health ত্রুটি: ${msg}`
@@ -256,7 +288,7 @@ export const SecurityPerfModule: React.FC = () => {
           : `Local samples: ${settled.length} / 100 (${localMs} ms) · Live API read: HTTP ${res.status} (${apiMs} ms).`
       );
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Request failed';
+      const msg = friendlyApiError(error, bn ? 'API ত্রুটি হয়েছে।' : 'API request failed.');
       setLoadResult(
         bn
           ? `স্থানীয় নমুনা: ${bnNumber(settled.length, language)} / ১০০ (${bnNumber(localMs, language)} ms) · API ত্রুটি: ${msg}`
@@ -268,17 +300,26 @@ export const SecurityPerfModule: React.FC = () => {
   const runSecurityHeaderAudit = async () => {
     setAuditingHeaders(true);
     try {
-      const res = await fetch('/api/security/headers-audit');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      setHeaderChecks(Array.isArray(data.checks) ? data.checks : []);
+      // Static preview has no live server: the simulated backend returns
+      // the hardened-header audit and is labelled "Simulated".
+      const result = await fetchWithSimulation('/api/security/headers-audit');
+      const data = result.data as { checks?: unknown; auditedAt?: string; error?: string };
+      if (!result.ok) throw new Error(data?.error || `HTTP ${result.status}`);
+      setHeadersSimulated(result.simulated);
+      setHeaderChecks(Array.isArray(data.checks) ? (data.checks as SecurityHeaderCheck[]) : []);
       setAuditedAt(data.auditedAt ? new Date(data.auditedAt).toLocaleTimeString() : new Date().toLocaleTimeString());
       markChallengeActivity('auditedSecurityHeaders');
       showToast(
-        bn ? 'লাইভ HTTP সিকিউরিটি হেডার অডিট সম্পন্ন হয়েছে।' : 'Live HTTP security headers audit completed.'
+        bn
+          ? `HTTP সিকিউরিটি হেডার অডিট সম্পন্ন হয়েছে।${result.simulated ? ' (Simulated)' : ''}`
+          : `HTTP security headers audit completed.${result.simulated ? ' (Simulated)' : ''}`
       );
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Header audit failed', 'error');
+      const msg = friendlyApiError(
+        error,
+        bn ? 'হেডার অডিট চালানো যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।' : 'Header audit could not run. Please try again.'
+      );
+      showToast(msg, 'error');
     } finally {
       setAuditingHeaders(false);
     }
@@ -507,8 +548,8 @@ export const SecurityPerfModule: React.FC = () => {
                   <strong className="text-[var(--accent)]">Express /api/health (5 probes):</strong>{' '}
                   min={apiLatencyStats.minMs}ms · avg={apiLatencyStats.avgMs}ms ·{' '}
                   <strong>p95={apiLatencyStats.p95Ms}ms</strong> · max={apiLatencyStats.maxMs}ms{' '}
-                  <span className={apiLatencyStats.p95Ms <= 250 ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-300 font-bold'}>
-                    ({apiLatencyStats.p95Ms <= 250 ? 'SLA PASS ≤250ms' : 'SLA WARN >250ms'})
+                  <span className={apiLatencyStats.p95Ms <= 250 && healthOk ? 'text-emerald-600 dark:text-emerald-400 font-bold' : 'text-amber-600 dark:text-amber-300 font-bold'}>
+                    ({apiLatencyStats.p95Ms <= 250 && healthOk ? 'SLA PASS ≤250ms' : !healthOk ? 'SLA NOT VERIFIED — health probe failed' : 'SLA WARN >250ms'})
                   </span>
                 </p>
               ) : (
@@ -773,8 +814,13 @@ export const SecurityPerfModule: React.FC = () => {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-              <h3 className="text-sm font-bold">
+              <h3 className="flex items-center gap-2 text-sm font-bold">
                 {bn ? 'লাইভ HTTP সিকিউরিটি হেডার অডিট' : 'Live HTTP Security Headers Audit'}
+                {headersSimulated && headerChecks.length > 0 && (
+                  <span className="inline-flex items-center rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                    Simulated
+                  </span>
+                )}
               </h3>
             </div>
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">

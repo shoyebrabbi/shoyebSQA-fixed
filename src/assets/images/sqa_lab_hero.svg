@@ -16,7 +16,6 @@
   <g font-family="Arial, sans-serif" fill="#f1f5f9">
     <text x="90" y="300" font-size="92" font-weight="bold">SQA A to Z</text>
     <text x="90" y="400" font-size="52" font-weight="bold" fill="#5eead4">Live Testing Hub</text>
-    <text x="90" y="480" font-size="30" fill="#cbd5e1">11 Interactive Modules · BVA · API Fuzzing · SQL · WCAG</text>
   </g>
   <g>
     <rect x="90" y="540" width="300" height="64" rx="12" fill="url(#card)"/>
