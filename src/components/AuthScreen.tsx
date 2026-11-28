@@ -240,7 +240,7 @@ export const AuthScreen: React.FC = () => {
               </div>
 
               {/* Architectural Workbench Visual Frame (Sleek height so laptop viewports stay single-screen) */}
-              <div className="relative aspect-[21/9] max-h-[136px] sm:max-h-[144px] xl:max-h-[150px] 2xl:max-h-[188px] w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-slate-900">
+              <div className="relative aspect-[21/9] min-h-[124px] max-h-[150px] sm:max-h-[144px] xl:max-h-[150px] 2xl:max-h-[188px] w-full overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-slate-900">
                 {!heroImgFailed ? (
                   <img
                     src={sqaLabHero}
@@ -260,13 +260,13 @@ export const AuthScreen: React.FC = () => {
                   </div>
                 )}
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent" />
-                <div className="absolute bottom-3 left-3.5 right-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-200">
-                  <span>
+                <div className="absolute inset-x-3.5 bottom-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-medium leading-tight text-slate-200 sm:bottom-3 sm:text-[11px]">
+                  <span className="min-w-0 break-words">
                     {bn
                       ? '১১টি ইন্টার‌্যাকটিভ মডিউল · BVA · API ফাজিং · SQL · WCAG'
                       : '11 Interactive Modules · BVA · API Fuzzing · SQL · WCAG'}
                   </span>
-                  <span className="font-mono tabular-nums text-teal-300">A–Z QA Workbench</span>
+                  <span className="shrink-0 font-mono tabular-nums text-teal-300">A–Z QA Workbench</span>
                 </div>
               </div>
 

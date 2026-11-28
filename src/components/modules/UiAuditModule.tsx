@@ -78,17 +78,38 @@ export const UiAuditModule: React.FC = () => {
   const [fgColor, setFgColor] = useState('#172033');
   const [bgColor, setBgColor] = useState('#ffffff');
   const [domScan, setDomScan] = useState<DomScanSummary | null>(null);
+  // Real load state of the product preview image — the "valid source"
+  // claim below is driven by this, never assumed. BASE_URL keeps the
+  // path correct on sub-path hosting (e.g. GitHub Pages project sites),
+  // where an absolute "/icon.svg" 404s.
+  const [previewImgOk, setPreviewImgOk] = useState(true);
+  const previewImgSrc = `${import.meta.env.BASE_URL}icon.svg`;
 
   const buggyUi = bugToggles.uiOverlapAndBrokenImage;
   const ratio = useMemo(() => themeContrastRatio(fgColor, bgColor), [fgColor, bgColor]);
   const passesAA = ratio >= 4.5;
   const passesAAA = ratio >= 7.0;
 
-  const runLiveDomScan = () => {
+  const runLiveDomScan = async () => {
     const findings: A11yFinding[] = [];
 
-    const brokenImgEls = Array.from(document.querySelectorAll('img')).filter(
-      (img) => !img.alt.trim() || (img.complete && img.naturalWidth === 0)
+    // Wait for in-flight images to settle, then probe real load state.
+    // A still-loading image must not be reported as "0 broken images":
+    // images that never finish loading (or decode-fail) count as broken.
+    const imgEls = Array.from(document.querySelectorAll('img'));
+    await new Promise((r) => window.setTimeout(r, 350));
+    await Promise.all(
+      imgEls.map((img) =>
+        img.complete
+          ? Promise.resolve()
+          : Promise.race([
+              img.decode().then(() => undefined).catch(() => undefined),
+              new Promise((r) => window.setTimeout(r, 800)),
+            ])
+      )
+    );
+    const brokenImgEls = imgEls.filter(
+      (img) => !img.alt.trim() || !img.complete || img.naturalWidth === 0 || !img.getAttribute('src')
     );
     const brokenImages = brokenImgEls.length;
     if (brokenImages > 0) {
@@ -297,7 +318,9 @@ export const UiAuditModule: React.FC = () => {
         id: 'alt',
         bn: 'ছবিতে Alt টেক্সট ও বৈধ উৎস আছে',
         en: 'Preview image has valid source & alt text',
-        pass: !buggyUi,
+        // Claim matches reality: true only when the preview image
+        // actually loaded (tracked via onLoad/onError), not assumed.
+        pass: !buggyUi && previewImgOk,
       },
       {
         id: 'overlap',
@@ -312,7 +335,7 @@ export const UiAuditModule: React.FC = () => {
         pass: passesAA,
       },
     ],
-    [buggyUi, ratio, passesAA]
+    [buggyUi, ratio, passesAA, previewImgOk]
   );
 
   return (
@@ -567,13 +590,33 @@ export const UiAuditModule: React.FC = () => {
             </div>
           ) : (
             <div className="sqa-subtle flex h-44 min-w-0 flex-col items-center justify-center gap-2 rounded-xl p-4 text-center">
-              <img
-                src="/icon.svg"
-                alt={bn ? 'পণ্যের পূর্বরূপ' : 'Product preview'}
-                className="h-16 w-16 rounded-xl"
-              />
-              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                {bn ? 'ছবি ও ফ্লো সঠিকভাবে প্রদর্শিত হচ্ছে' : 'Image & layout fixed and aligned'}
+              {previewImgOk ? (
+                <img
+                  src={previewImgSrc}
+                  alt={bn ? 'পণ্যের পূর্বরূপ' : 'Product preview'}
+                  onLoad={() => setPreviewImgOk(true)}
+                  onError={() => setPreviewImgOk(false)}
+                  className="h-16 w-16 rounded-xl"
+                />
+              ) : (
+                <span className="flex h-16 w-16 items-center justify-center rounded-xl bg-[var(--accent-soft)] font-mono text-2xl font-extrabold text-[var(--accent)]" aria-hidden="true">
+                  QA
+                </span>
+              )}
+              <span
+                className={`text-xs font-semibold ${
+                  previewImgOk
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : 'text-rose-700 dark:text-rose-300'
+                }`}
+              >
+                {previewImgOk
+                  ? bn
+                    ? 'ছবি ও ফ্লো সঠিকভাবে প্রদর্শিত হচ্ছে'
+                    : 'Image & layout fixed and aligned'
+                  : bn
+                  ? 'ছবির উৎস লোড হয়নি — ফলব্যাক দেখানো হচ্ছে'
+                  : 'Image source failed to load — showing fallback'}
               </span>
             </div>
           )}
